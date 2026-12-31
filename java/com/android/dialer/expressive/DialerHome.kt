@@ -48,6 +48,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -159,6 +162,7 @@ fun DialerHome(
     LaunchedEffect(activeFilter, query) {
         selectionMode = false
         selectedGroupIds = emptySet()
+        confirmBatchDelete = false
         expandedGroup = null
     }
     val groups = remember(data.calls, query, activeFilter) {
@@ -172,12 +176,41 @@ fun DialerHome(
     }
     val pendingReminders = rememberPendingCallbackReminders()
     val glassBackdrop = rememberDialerGlassBackdrop()
+    val palette = recentsPalette()
+    val visiblePages = remember(hiddenNavItems) { visibleGlassPages(hiddenNavItems) }
+    val searchPage = glassSearchPage(tab, visiblePages)
+    var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
+    var searchFocusPending by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val showSearch = tab in GLASS_SEARCH_PAGES && (searchOpen || query.isNotEmpty())
+    LaunchedEffect(tab) {
+        if (!searchFocusPending && query.isBlank()) searchOpen = false
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     fun dismissSearchInput() {
         focusManager.clearFocus(force = true)
         keyboard?.hide()
+    }
+    fun closeSearch() {
+        searchOpen = false
+        searchFocusPending = false
+        onQuery("")
+        dismissSearchInput()
+    }
+    fun navigateTo(page: Int) {
+        closeSearch()
+        onTab(page)
+    }
+    fun openSearch() {
+        val target = searchPage ?: return
+        if (target != tab) onTab(target)
+        searchOpen = true
+        searchFocusPending = true
+    }
+    BackHandler(enabled = showSearch && query.isEmpty() && !imeVisible && !keypad) {
+        closeSearch()
     }
     fun placeCall(number: String) {
         dismissSearchInput()
@@ -190,7 +223,8 @@ fun DialerHome(
             quickSimNumber = number
         }
     }
-    Scaffold(containerColor = MaterialTheme.colorScheme.surface,
+    val homeBackground = if (tab == 0) palette.background else MaterialTheme.colorScheme.surface
+    Scaffold(containerColor = homeBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             AnimatedVisibility(
@@ -200,29 +234,20 @@ fun DialerHome(
                 exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
                     slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 }
             ) {
-                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp), Alignment.Center) {
-                    FloatingDialerBar(
+                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+                    Alignment.Center) {
+                    RecentsGlassDock(
                         selected = tab,
+                        keypad = keypad,
                         labels = labels,
-                        onSelect = onTab,
+                        visiblePages = visiblePages,
                         compact = compactFloatingBar,
-                        hiddenItems = hiddenNavItems,
-                        glass = glassBackdrop.takeIf { floatingBarBlur }
+                        onTab = ::navigateTo,
+                        onKeypad = { dismissSearchInput(); onKeypad(true) },
+                        onSearch = if (searchPage != null) ::openSearch else null,
+                        palette = palette,
+                        backdrop = glassBackdrop.takeIf { floatingBarBlur }
                     )
-                }
-            }
-        }, floatingActionButton = {
-            AnimatedVisibility(
-                visible = !imeVisible,
-                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                    scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.85f),
-                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                    scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.85f)
-            ) {
-                ExpressiveTile(onClick = { onKeypad(true) }, modifier = Modifier.size(64.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary) {
-                    Symbol(DialerSymbol.Keypad, stringResource(R.string.expressive_keypad), Modifier.size(28.dp))
                 }
             }
         }) { padding ->
@@ -262,7 +287,7 @@ fun DialerHome(
                     if (floatingBarBlur) {
                         Modifier
                             .dialerGlassSource(glassBackdrop)
-                            .background(MaterialTheme.colorScheme.surface)
+                            .background(homeBackground)
                     } else {
                         Modifier
                     }
@@ -281,40 +306,97 @@ fun DialerHome(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 12.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.expressive_phone), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val titleEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                    AnimatedContent(labels.getOrElse(tab) { "" }, label = "page title",
-                        transitionSpec = { fadeIn(titleEffects) togetherWith fadeOut(titleEffects) }) {
-                        Text(it, Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.displaySmallEmphasized,
-                            color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-                FilledTonalIconButton(onClick = onSettings) { Symbol(DialerSymbol.Settings, stringResource(R.string.expressive_settings)) }
-            }
-            AnimatedVisibility(
-                visible = tab != 1 && tab != 4,
-                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                    expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                    shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec())
-            ) {
-                TextField(query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 4.dp).heightIn(min = 56.dp),
+            RecentsGlassHeader(
+                title = labels.getOrElse(tab) { "" },
+                isRecents = tab == 0,
+                availableFilters = availableRecentsFilters,
+                activeFilter = activeFilter,
+                onFilter = { recentsFilterName = it.name },
+                selectionMode = selectionMode,
+                canSelect = groups.isNotEmpty(),
+                onToggleSelection = {
+                    selectionMode = !selectionMode
+                    selectedGroupIds = emptySet()
+                },
+                otherPages = glassOverflowPages(visiblePages),
+                labels = labels,
+                onTab = ::navigateTo,
+                onSettings = { dismissSearchInput(); onSettings() },
+                palette = palette,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
+            )
+            if (showSearch) {
+                TextField(query, onQuery,
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 4.dp)
+                        .heightIn(min = 56.dp).focusRequester(focusRequester),
                     textStyle = MaterialTheme.typography.bodyLarge,
                     placeholder = { Text(stringResource(R.string.expressive_search)) },
                     leadingIcon = { Symbol(DialerSymbol.Search) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) {
-                        Symbol(DialerSymbol.Close, stringResource(R.string.expressive_clear))
-                    } }, singleLine = true, shape = CircleShape,
+                    trailingIcon = {
+                        IconButton(onClick = ::closeSearch) {
+                            Symbol(DialerSymbol.Close, stringResource(R.string.expressive_close_search))
+                        }
+                    },
+                    singleLine = true, shape = CircleShape,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { dismissSearchInput() }),
-                    colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = palette.fill, unfocusedContainerColor = palette.fill,
+                        focusedTextColor = palette.text, unfocusedTextColor = palette.text,
+                        focusedPlaceholderColor = palette.muted, unfocusedPlaceholderColor = palette.muted,
+                        focusedLeadingIconColor = palette.muted, unfocusedLeadingIconColor = palette.muted,
+                        focusedTrailingIconColor = palette.text, unfocusedTrailingIconColor = palette.text,
+                        cursorColor = palette.text,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
+                    )
+                )
+                LaunchedEffect(searchFocusPending) {
+                    if (searchFocusPending) {
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                        searchFocusPending = false
+                    }
+                }
+            }
+            if (tab == 0 && selectionMode && groups.isNotEmpty()) {
+                val visibleIds = groups.map { it.id }.toSet()
+                val activeSelected = selectedGroupIds.intersect(visibleIds)
+                val allSelected = activeSelected.size == visibleIds.size && visibleIds.isNotEmpty()
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.expressive_selected_count, activeSelected.size),
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmallEmphasized
+                        )
+                        TextButton(onClick = {
+                            selectedGroupIds = if (allSelected) emptySet() else visibleIds
+                        }) {
+                            Text(stringResource(if (allSelected) R.string.expressive_cancel else R.string.expressive_select_all))
+                        }
+                        FilledTonalButton(
+                            onClick = { confirmBatchDelete = true },
+                            enabled = activeSelected.isNotEmpty(),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        ) {
+                            Symbol(DialerSymbol.Delete, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.expressive_delete))
+                        }
+                    }
+                }
             }
             val pageEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             val pageSpatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
@@ -352,6 +434,9 @@ fun DialerHome(
                     )
                     else -> {
                         val listState = rememberLazyListState()
+                        if (page == 0) {
+                            LaunchedEffect(activeFilter, query) { listState.scrollToItem(0) }
+                        }
                         val scope = rememberCoroutineScope()
                         val showContactSections = page == 3 && query.isBlank() && displayedContacts.isNotEmpty()
                         val contactSectionIndexMap = remember(contactNameGroups, contacts, groupContactsByName, showContactSections) {
@@ -403,102 +488,12 @@ fun DialerHome(
                             contentPadding = PaddingValues(
                                 start = 20.dp,
                                 end = if (showAlphabetRail) 34.dp else 20.dp,
-                                top = 12.dp,
+                                top = if (page == 0) 0.dp else 12.dp,
                                 bottom = 24.dp + bottomClearance
                             ),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (page == 0) 0.dp else 2.dp)
                         ) {
                         if (page == 0) {
-                            item(key = "recents_filters") {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    ExpressiveChoiceGroup(
-                                        values = availableRecentsFilters,
-                                        selected = activeFilter,
-                                        label = { filter ->
-                                            when (filter) {
-                                                RecentsFilter.ALL -> stringResource(R.string.expressive_all)
-                                                RecentsFilter.INCOMING -> stringResource(R.string.expressive_incoming)
-                                                RecentsFilter.OUTGOING -> stringResource(R.string.expressive_outgoing)
-                                                RecentsFilter.MISSED -> stringResource(R.string.expressive_missed)
-                                                RecentsFilter.VOIP -> stringResource(R.string.expressive_filter_voip)
-                                                RecentsFilter.RECORDED -> stringResource(R.string.expressive_filter_recorded)
-                                                RecentsFilter.SIM1 -> stringResource(R.string.expressive_sim_number, 1)
-                                                RecentsFilter.SIM2 -> stringResource(R.string.expressive_sim_number, 2)
-                                            }
-                                        },
-                                        onSelected = { recentsFilterName = it.name },
-                                        scrollable = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (groups.isNotEmpty()) {
-                                        FilledTonalIconButton(
-                                            onClick = {
-                                                selectionMode = !selectionMode
-                                                if (!selectionMode) selectedGroupIds = emptySet()
-                                            },
-                                            modifier = Modifier.size(40.dp),
-                                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                                containerColor = if (selectionMode) MaterialTheme.colorScheme.primaryContainer
-                                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                contentColor = if (selectionMode) MaterialTheme.colorScheme.onPrimaryContainer
-                                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        ) {
-                                            Symbol(
-                                                if (selectionMode) DialerSymbol.Close else DialerSymbol.Delete,
-                                                stringResource(if (selectionMode) R.string.expressive_cancel else R.string.expressive_select_calls),
-                                                Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            if (selectionMode && groups.isNotEmpty()) {
-                                item(key = "recents_batch_bar") {
-                                    val visibleIds = groups.map { it.id }.toSet()
-                                    val activeSelected = selectedGroupIds.intersect(visibleIds)
-                                    val allSelected = activeSelected.size == visibleIds.size && visibleIds.isNotEmpty()
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                        shape = RoundedCornerShape(24.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                    ) {
-                                        Row(
-                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(
-                                                stringResource(R.string.expressive_selected_count, activeSelected.size),
-                                                Modifier.weight(1f),
-                                                style = MaterialTheme.typography.titleSmallEmphasized
-                                            )
-                                            TextButton(onClick = {
-                                                selectedGroupIds = if (allSelected) emptySet() else visibleIds
-                                            }) {
-                                                Text(stringResource(if (allSelected) R.string.expressive_cancel else R.string.expressive_select_all))
-                                            }
-                                            FilledTonalButton(
-                                                onClick = { confirmBatchDelete = true },
-                                                enabled = activeSelected.isNotEmpty(),
-                                                colors = ButtonDefaults.filledTonalButtonColors(
-                                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                                )
-                                            ) {
-                                                Symbol(DialerSymbol.Delete, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(stringResource(R.string.expressive_delete))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                             if (dialableQuery != null) {
                                 item(key = "direct_number_action") {
                                     DirectNumberSearchCard(
@@ -531,8 +526,17 @@ fun DialerHome(
                                 }
                             }
                             if (groups.isEmpty() && recentContactMatches.isEmpty() && dialableQuery == null) item {
-                                EmptyDialerState(DialerSymbol.History, stringResource(R.string.expressive_no_calls),
-                                    stringResource(if (query.isBlank()) R.string.expressive_no_calls_body else R.string.expressive_no_results))
+                                Text(
+                                    stringResource(when {
+                                        query.isNotBlank() -> R.string.expressive_no_results
+                                        activeFilter != RecentsFilter.ALL -> R.string.expressive_no_matching_calls
+                                        else -> R.string.expressive_no_calls_body
+                                    }),
+                                    modifier = Modifier.fillMaxWidth().padding(top = 96.dp, bottom = 24.dp),
+                                    color = palette.muted,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
                             }
                             val now = System.currentTimeMillis()
                             val days = groups.map { group ->
@@ -541,9 +545,8 @@ fun DialerHome(
                             groups.forEachIndexed { index, group ->
                                 val call = group.latest
                                 val first = index == 0 || days[index - 1] != days[index]
-                                val last = index == groups.lastIndex || days[index + 1] != days[index]
                                 if (first) {
-                                    item(key = "day_${call.id}") { SectionLabel(days[index]) }
+                                    item(key = "day_${call.id}") { RecentsDayLabel(days[index], palette) }
                                 }
                                 item(key = group.id) {
                                     RecentCallCard(group, expanded = expandedGroup == group.id,
@@ -579,7 +582,7 @@ fun DialerHome(
                                                 selectedGroupIds + group.id
                                             }
                                         },
-                                        first = first, last = last,
+                                        palette = palette,
                                         modifier = Modifier.animateItem(placementSpec = null))
                                 }
                             }
@@ -1122,13 +1125,15 @@ internal fun CallIconActionButton(
     onLongClick: (() -> Unit)?,
     enabled: Boolean,
     contentDescription: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    background: Color = Color.Transparent
 ) {
     val haptic = LocalHapticFeedback.current
     Box(
         modifier = modifier
             .size(48.dp)
             .clip(CircleShape)
+            .background(background)
             .combinedClickable(
                 enabled = enabled,
                 role = Role.Button,

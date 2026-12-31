@@ -124,6 +124,10 @@
     <string name="expressive_permission_body">Allow contacts and call history access to see your people and recent calls here. You can still use the keypad.</string>
     <string name="expressive_continue">Continue</string>
     <string name="expressive_all">All calls</string>
+    <string name="expressive_filter_all_short">All</string>
+    <string name="expressive_clear_call_filter">Clear call filter</string>
+    <string name="expressive_close_search">Close search</string>
+    <string name="expressive_no_matching_calls">No matching calls</string>
     <string name="expressive_missed">Missed</string>
     <string name="expressive_filter_voip">VoIP</string>
     <string name="expressive_filter_recorded">Recorded</string>

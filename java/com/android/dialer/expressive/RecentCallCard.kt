@@ -39,9 +39,13 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.android.dialer.R
 import com.android.dialer.spam.CarrierCallIdentity
 import com.android.dialer.voip.VoipContacts
@@ -59,17 +63,16 @@ internal fun RecentCallCard(
     selected: Boolean = false,
     onToggleSelect: () -> Unit = {},
     modifier: Modifier = Modifier,
-    first: Boolean = true,
-    last: Boolean = true
+    palette: RecentsPalette
 ) {
     val call = group.latest
     val name = call.displayName()
-    val shape = rememberAnimatedGroupedShape(first, last, expanded && !selectionMode)
+    val shape = RoundedCornerShape(if (expanded || selectionMode) 18.dp else 8.dp)
     val cardColor by animateColorAsState(
         when {
-            selectionMode && selected -> MaterialTheme.colorScheme.primaryContainer
-            expanded && !selectionMode -> MaterialTheme.colorScheme.surfaceContainerHigh
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
+            selectionMode && selected -> palette.selected
+            expanded && !selectionMode -> palette.panel
+            else -> palette.background
         },
         MaterialTheme.motionScheme.fastEffectsSpec(), label = "recent call background"
     )
@@ -80,8 +83,6 @@ internal fun RecentCallCard(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val context = LocalContext.current
-    val expandRotation by animateFloatAsState(if (expanded) 180f else 0f,
-        MaterialTheme.motionScheme.fastSpatialSpec(), label = "call details")
     val expandedLabel = stringResource(if (expanded) R.string.expressive_collapse_calls else R.string.expressive_expand_calls)
     val deleteLabel = stringResource(R.string.expressive_delete_history)
     val actionsLabel = stringResource(R.string.expressive_number_actions)
@@ -128,7 +129,8 @@ internal fun RecentCallCard(
                     1 -> { swipe.settle(velocity = velocity); currentCall() }
                     else -> swipe.settle(velocity = velocity)
                 }
-            }.graphicsLayer { translationX = swipe.offset }, shape = shape, color = cardColor) {
+            }.graphicsLayer { translationX = swipe.offset }, shape = shape, color = cardColor,
+            contentColor = palette.text) {
             Column {
                 Row(Modifier.fillMaxWidth().semantics {
                     stateDescription = expandedLabel
@@ -140,19 +142,17 @@ internal fun RecentCallCard(
                     onLongClickLabel = actionsLabel,
                     onLongClick = if (selectionMode) onToggleSelect else onActions
                 )
-                    .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                    .heightIn(min = 72.dp).padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     val resolvedNumber = if (call.number.isNotBlank()) call.number
                         else (call.voipContactUri?.takeIf { it.startsWith("tel:") }?.removePrefix("tel:").orEmpty())
                     Box(contentAlignment = Alignment.BottomEnd) {
-                        ContactAvatar(
-                            name,
-                            modifier = if (call.type == Calls.MISSED_TYPE) {
-                                Modifier.border(1.5.dp, colors.error.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-                            } else {
-                                Modifier
-                            },
-                            number = resolvedNumber
+                        RecentsAvatar(
+                            name = name,
+                            number = resolvedNumber,
+                            unknownNumber = call.name.isBlank() && resolvedNumber.isNotBlank(),
+                            missed = call.type == Calls.MISSED_TYPE,
+                            palette = palette
                         )
                         if (call.voipPackage != null) {
                             val appIcon = remember(call.voipPackage) {
@@ -189,15 +189,16 @@ internal fun RecentCallCard(
                                 modifier = Modifier.weight(1f, fill = false),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleMediumEmphasized,
-                                color = if (call.type == Calls.MISSED_TYPE) colors.error else colors.onSurface
+                                fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.15f).sp,
+                                color = if (call.type == Calls.MISSED_TYPE) colors.error else palette.text
                             )
                             if (group.calls.size > 1) {
                                 Text(
                                     "(${group.calls.size})",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (call.type == Calls.MISSED_TYPE) colors.error.copy(alpha = 0.85f)
-                                    else colors.onSurfaceVariant,
+                                    else palette.muted,
                                     maxLines = 1
                                 )
                             }
@@ -230,27 +231,40 @@ internal fun RecentCallCard(
                                 Modifier.padding(top = 4.dp, bottom = 2.dp)
                             )
                         }
-                        Text(call.typeLabel() + " · " + DateUtils.formatDateTime(LocalContext.current,
-                            call.date, DateUtils.FORMAT_SHOW_TIME), style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant)
-                        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            if (call.voipAppName != null) Text(call.voipAppName,
-                                style = MaterialTheme.typography.labelSmall, color = colors.primary)
-                            else CallSimLabel(call.simNumber)
-                            val transportLabel = CallTransport.historyLabel(call.features)
-                            if (transportLabel != 0) {
-                                ExpressiveStatusBadge(
-                                    stringResource(transportLabel),
-                                    CallerBadgeTone.Neutral
-                                )
-                            }
-                            if (call.hasRecording) {
-                                ExpressiveStatusBadge(
-                                    stringResource(R.string.expressive_recorded),
-                                    CallerBadgeTone.Neutral,
-                                    icon = DialerSymbol.Record
-                                )
+                        val directionIcon = when (call.type) {
+                            Calls.OUTGOING_TYPE -> R.drawable.quantum_ic_call_made_vd_theme_24
+                            Calls.MISSED_TYPE, Calls.REJECTED_TYPE, Calls.BLOCKED_TYPE ->
+                                R.drawable.quantum_ic_call_missed_vd_theme_24
+                            else -> R.drawable.quantum_ic_call_received_vd_theme_24
+                        }
+                        val detail = call.voipAppName ?: if (call.simNumber != null)
+                            stringResource(R.string.expressive_sim_number, call.simNumber)
+                            else stringResource(R.string.expressive_sim_unavailable)
+                        Row(
+                            Modifier.padding(top = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(painterResource(directionIcon), contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = if (call.type == Calls.MISSED_TYPE) colors.error else palette.muted)
+                            Text(call.typeLabel() + " · " + detail,
+                                fontSize = 13.sp, lineHeight = 17.sp, color = palette.muted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        val transportLabel = CallTransport.historyLabel(call.features)
+                        if (transportLabel != 0 || call.hasRecording) {
+                            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                if (transportLabel != 0) {
+                                    ExpressiveStatusBadge(stringResource(transportLabel), CallerBadgeTone.Neutral)
+                                }
+                                if (call.hasRecording) {
+                                    ExpressiveStatusBadge(
+                                        stringResource(R.string.expressive_recorded), CallerBadgeTone.Neutral,
+                                        icon = DialerSymbol.Record
+                                    )
+                                }
                             }
                         }
                     }
@@ -259,9 +273,9 @@ internal fun RecentCallCard(
                             Surface(
                                 modifier = Modifier.size(26.dp),
                                 shape = CircleShape,
-                                color = if (selected) colors.primary else Color.Transparent,
-                                contentColor = colors.onPrimary,
-                                border = if (selected) null else BorderStroke(2.dp, colors.outline)
+                                color = if (selected) palette.text else Color.Transparent,
+                                contentColor = palette.background,
+                                border = if (selected) null else BorderStroke(2.dp, palette.muted)
                             ) {
                                 if (selected) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -271,16 +285,25 @@ internal fun RecentCallCard(
                             }
                         }
                     } else {
-                        Symbol(DialerSymbol.Expand, modifier = Modifier.size(20.dp).graphicsLayer {
-                            rotationZ = expandRotation
-                        })
+                        if (DateUtils.isToday(call.date)) {
+                            Text(
+                                DateUtils.formatDateTime(context, call.date, DateUtils.FORMAT_SHOW_TIME),
+                                Modifier.padding(end = 8.dp),
+                                fontSize = 12.sp, lineHeight = 16.sp,
+                                color = palette.muted, maxLines = 1
+                            )
+                        }
                         if (call.callable) CallIconActionButton(
                             onClick = onCall,
                             onLongClick = onCallLongClick,
                             enabled = !deleting,
-                            contentDescription = stringResource(R.string.expressive_call_person, name)
+                            contentDescription = stringResource(R.string.expressive_call_person, name),
+                            background = palette.fill
                         )
-                        else if (call.voipPackage != null) IconButton(onClick = { onWhatsAppCall(call, false) }, enabled = !deleting) {
+                        else if (call.voipPackage != null) IconButton(
+                            onClick = { onWhatsAppCall(call, false) }, enabled = !deleting,
+                            modifier = Modifier.size(48.dp).clip(CircleShape).background(palette.fill)
+                        ) {
                             Symbol(DialerSymbol.Phone, stringResource(R.string.expressive_whatsapp_call))
                         }
                     }
@@ -335,7 +358,34 @@ internal fun RecentCallCard(
                         }
                     }
                 }
+                HorizontalDivider(Modifier.padding(start = 56.dp), color = palette.line)
             }
+        }
+    }
+}
+
+@Composable
+private fun RecentsAvatar(
+    name: String,
+    number: String,
+    unknownNumber: Boolean,
+    missed: Boolean,
+    palette: RecentsPalette
+) {
+    val photo = rememberCallerPhoto(number, 128, name = name)
+    val initials = if (unknownNumber) "#" else name.trim().split(Regex("\\s+"))
+        .take(2).mapNotNull { it.firstOrNull()?.uppercase() }.joinToString("").ifBlank { "?" }
+    Surface(
+        modifier = Modifier.size(44.dp),
+        shape = CircleShape,
+        color = palette.fill,
+        contentColor = palette.text,
+        border = BorderStroke(1.dp, if (missed) MaterialTheme.colorScheme.error.copy(alpha = .6f)
+            else palette.line)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Text(initials, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
