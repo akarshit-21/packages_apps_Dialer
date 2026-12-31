@@ -349,6 +349,20 @@ public class PhoneCallDetailsHelper {
     }
     CharSequence label = getListLabel(details);
     CharSequence subtitle = label == null ? "" : label;
+    if (views.penguinRecents) {
+      int direction = 0;
+      switch (details.callTypes[0]) {
+        case Calls.INCOMING_TYPE: direction = R.string.penguin_recents_incoming; break;
+        case Calls.OUTGOING_TYPE: direction = R.string.penguin_recents_outgoing; break;
+        case Calls.MISSED_TYPE: direction = R.string.call_log_missed_title; break;
+        default: break;
+      }
+      if (direction != 0) {
+        subtitle = TextUtils.isEmpty(subtitle) ? resources.getText(direction)
+            : resources.getString(R.string.penguin_recents_direction_and_label,
+                resources.getText(direction), subtitle);
+      }
+    }
     if (callCount != null) {
       subtitle = resources.getString(R.string.call_log_item_label_and_count, subtitle, callCount);
     }

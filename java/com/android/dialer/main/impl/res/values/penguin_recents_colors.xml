@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="penguin_recents_background">#FFF5F5F7</color>
+    <color name="penguin_recents_glass">#EDFDFDFF</color>
+    <color name="penguin_recents_border">#22000000</color>
+    <color name="penguin_recents_filter_track">#FFE7E7EB</color>
+    <color name="penguin_recents_filter_selected">#FFFFFFFF</color>
+    <color name="penguin_recents_text">#FF19191D</color>
+    <color name="penguin_recents_muted">#FF626268</color>
+    <color name="penguin_recents_round">#14000000</color>
+    <color name="penguin_dock_glass_tint">#49FFFFFF</color>
+</resources>

@@ -35,41 +35,52 @@
         </androidx.coordinatorlayout.widget.CoordinatorLayout>
     </eightbitlab.com.blurview.BlurTarget>
 
+    <!-- Penguin Recents: fixed glass panel behind the native toolbar and filters. -->
     <FrameLayout
         android:id="@+id/top_view"
         android:layout_width="match_parent"
-        android:layout_height="144dp"
+        android:layout_height="128dp"
         android:visibility="gone">
 
-        <androidx.cardview.widget.CardView
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="64dp"
-            android:layout_marginEnd="64dp"
-            android:layout_marginBottom="24dp"
-            android:layout_gravity="bottom"
-            app:cardBackgroundColor="@color/dialer_segmented_track"
-            app:cardCornerRadius="24dp"
-            app:cardElevation="0dp">
+            android:layout_height="120dp"
+            android:layout_marginHorizontal="8dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/penguin_recents_header"
+            android:clipToOutline="true"
+            android:foreground="@drawable/penguin_recents_header_border">
+
+            <eightbitlab.com.blurview.BlurView
+                android:id="@+id/penguin_recents_header_blur"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                app:blurOverlayColor="@color/penguin_recents_glass"/>
 
             <com.google.android.material.tabs.TabLayout
                 android:id="@+id/tabs"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:background="@android:color/transparent"
-                app:tabIndicator="@drawable/tab_indicator"
-                app:tabIndicatorColor="@color/dialer_segmented_thumb"
-                app:tabIndicatorAnimationDuration="250"
-                app:tabIndicatorAnimationMode="elastic"
-                app:tabIndicatorGravity="stretch"
-                app:tabSelectedTextColor="@color/dialer_label_primary"
-                app:tabRippleColor="@android:color/transparent"
+                android:layout_height="48dp"
+                android:layout_gravity="bottom"
+                android:layout_marginHorizontal="10dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/penguin_recents_filter_track"
                 android:visibility="gone"
-                app:tabTextAppearance="@style/MyCustomTabText"
-                app:tabTextColor="@color/dialer_label_primary"/>
-
-            </androidx.cardview.widget.CardView>
+                app:tabIndicator="@drawable/penguin_recents_filter_thumb"
+                app:tabIndicatorColor="@color/penguin_recents_filter_selected"
+                app:tabIndicatorAnimationDuration="200"
+                app:tabIndicatorGravity="stretch"
+                app:tabGravity="fill"
+                app:tabMode="fixed"
+                app:tabMinWidth="0dp"
+                app:tabPaddingStart="3dp"
+                app:tabPaddingEnd="3dp"
+                app:tabRippleColor="@android:color/transparent"
+                app:tabTextAppearance="@style/PenguinRecentsFilterText"
+                app:tabTextColor="@color/penguin_recents_muted"
+                app:tabSelectedTextColor="@color/penguin_recents_text"/>
         </FrameLayout>
+    </FrameLayout>
 
     <include
         android:id="@+id/toolbar"
@@ -89,12 +100,12 @@
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
         android:layout_marginStart="16dp"
-        android:layout_marginEnd="84dp"
-        android:layout_marginBottom="24dp"
+        android:layout_marginEnd="90dp"
+        android:layout_marginBottom="20dp"
         android:clickable="true"
         android:focusable="true"
         android:elevation="8dp"
-        app:blurOverlayColor="@color/dialer_glass_tint">
+        app:blurOverlayColor="@color/penguin_dock_glass_tint">
 
         <include layout="@layout/bottom_nav_bar_layout"/>
 
@@ -105,13 +116,12 @@
         android:layout_height="64dp"
         android:layout_alignParentBottom="true"
         android:layout_alignParentEnd="true"
-        android:layout_marginEnd="24dp"
-        android:layout_marginBottom="24dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="20dp"
         android:elevation="4dp"
-        android:translationX="12dp"
         android:visibility="gone"
         android:background="@drawable/icon_background_circle"
-        app:blurOverlayColor="@color/dialer_glass_tint">
+        app:blurOverlayColor="@color/penguin_dock_glass_tint">
 
         <ImageButton
             android:id="@+id/search_magnifying_glass_main"

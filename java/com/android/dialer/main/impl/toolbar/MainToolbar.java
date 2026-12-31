@@ -18,6 +18,10 @@
 package com.android.dialer.main.impl.toolbar;
 
 import android.content.Context;
+import android.graphics.Typeface;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.widget.RelativeLayout;
 import android.util.AttributeSet;
 import android.view.MenuItem;
 import android.view.View;
@@ -49,6 +53,12 @@ public final class MainToolbar extends Toolbar implements PopupMenu.OnMenuItemCl
 
   private SearchBarView searchBar;
   private TextView titleView;
+  private RelativeLayout.LayoutParams originalTitleParams;
+  private float originalTitleSize;
+  private Typeface originalTitleTypeface;
+  private ImageButton optionsMenuButton;
+  private android.graphics.drawable.Drawable originalOverflowBackground;
+  private boolean recents;
   private SearchBarListener listener;
   private MainToolbarMenu overflowMenu;
   private boolean hasGlobalLayoutListener;
@@ -63,7 +73,7 @@ public final class MainToolbar extends Toolbar implements PopupMenu.OnMenuItemCl
   @Override
   protected void onFinishInflate() {
     super.onFinishInflate();
-    ImageButton optionsMenuButton = findViewById(R.id.main_options_menu_button);
+    optionsMenuButton = findViewById(R.id.main_options_menu_button);
     overflowMenu = new MainToolbarMenu(getContext(), optionsMenuButton);
     overflowMenu.inflate(R.menu.main_menu);
     overflowMenu.setOnMenuItemClickListener(this);
@@ -72,6 +82,11 @@ public final class MainToolbar extends Toolbar implements PopupMenu.OnMenuItemCl
 
     searchBar = findViewById(R.id.search_view_container);
     titleView = findViewById(R.id.toolbar_title);
+    originalTitleParams = new RelativeLayout.LayoutParams(
+        (RelativeLayout.LayoutParams) titleView.getLayoutParams());
+    originalTitleSize = titleView.getTextSize();
+    originalTitleTypeface = titleView.getTypeface();
+    originalOverflowBackground = optionsMenuButton.getBackground();
     searchBackground = findViewById(R.id.search_background);
     searchMagnifyingGlass = findViewById(R.id.search_magnifying_glass);
   }
@@ -88,6 +103,32 @@ public final class MainToolbar extends Toolbar implements PopupMenu.OnMenuItemCl
 
   public void setTitle(CharSequence title) {
     titleView.setText(title);
+    recents = TextUtils.equals(title, getResources().getText(R.string.penguin_recents_title));
+    RelativeLayout.LayoutParams params = new RelativeLayout.LayoutParams(originalTitleParams);
+    if (recents) {
+      params.removeRule(RelativeLayout.CENTER_HORIZONTAL);
+      params.addRule(RelativeLayout.ALIGN_PARENT_START);
+      params.addRule(RelativeLayout.START_OF, R.id.main_options_menu_button);
+      params.setMarginStart(Math.round(14 * getResources().getDisplayMetrics().density));
+      titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
+      titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+      titleView.setEllipsize(TextUtils.TruncateAt.END);
+      optionsMenuButton.setRotation(90);
+      optionsMenuButton.setBackgroundResource(R.drawable.penguin_recents_round);
+    } else {
+      titleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, originalTitleSize);
+      titleView.setTypeface(originalTitleTypeface);
+      optionsMenuButton.setRotation(0);
+      optionsMenuButton.setBackground(originalOverflowBackground);
+    }
+    titleView.setLayoutParams(params);
+    overflowMenu.getMenu().setGroupVisible(R.id.penguin_recents_menu, recents);
+  }
+
+  public void setRecentsFilterLabel(CharSequence label) {
+    if (recents) {
+      titleView.setText(label);
+    }
   }
 
   /** Slides the toolbar up and off the screen. */

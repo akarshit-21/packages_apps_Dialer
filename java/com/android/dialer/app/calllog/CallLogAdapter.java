@@ -414,6 +414,11 @@ public class CallLogAdapter extends GroupingListAdapter
   private final Map<Long, Integer> dayGroups = new ArrayMap<>();
 
   private boolean loading = true;
+  private boolean penguinRecents;
+
+  public void setPenguinRecents(boolean enabled) {
+    penguinRecents = enabled;
+  }
 
   public CallLogAdapter(
       Activity activity,
@@ -611,7 +616,8 @@ public class CallLogAdapter extends GroupingListAdapter
    */
   private RecyclerView.ViewHolder createCallLogEntryViewHolder(ViewGroup parent) {
     LayoutInflater inflater = LayoutInflater.from(activity);
-    View view = inflater.inflate(R.layout.call_log_list_item, parent, false);
+    View view = inflater.inflate(penguinRecents ? R.layout.penguin_call_log_list_item
+        : R.layout.call_log_list_item, parent, false);
     CallLogListItemViewHolder viewHolder =
         CallLogListItemViewHolder.create(
             view,
@@ -672,7 +678,11 @@ public class CallLogAdapter extends GroupingListAdapter
         } else {
             drawableId = R.drawable.call_log_card_background_middle;
         }
-        vh.callLogEntryView.setBackgroundResource(drawableId);
+        if (penguinRecents) {
+            vh.callLogEntryView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        } else {
+            vh.callLogEntryView.setBackgroundResource(drawableId);
+        }
     }
   }
 
@@ -1308,6 +1318,82 @@ public class CallLogAdapter extends GroupingListAdapter
     selectedItems.clear();
     updateActionBar();
     notifyDataSetChanged();
+  }
+
+  /** Select from the actual grouped rows in the active Penguin Recents filter. */
+  public void showPenguinCallSelection() {
+    if (!penguinRecents || activity.isFinishing()) {
+      return;
+    }
+    if (loading) {
+      android.widget.Toast.makeText(activity, R.string.penguin_recents_loading,
+          android.widget.Toast.LENGTH_SHORT).show();
+      return;
+    }
+    java.util.List<CharSequence> labels = new ArrayList<>();
+    java.util.List<long[]> groups = new ArrayList<>();
+    java.text.DateFormat dateFormat = java.text.DateFormat.getDateTimeInstance(
+        java.text.DateFormat.SHORT, java.text.DateFormat.SHORT);
+    for (int position = 0; position < getItemCount(); position++) {
+      if (!isCallLogRow(position)) {
+        continue;
+      }
+      Cursor cursor = (Cursor) getItem(position);
+      if (cursor == null || cursor.isClosed()) {
+        continue;
+      }
+      String label = getSwipeContactLabel(cursor, cursor.getString(CallLogQuery.NUMBER));
+      int count = getGroupSize(position);
+      long[] ids = getCallIds(cursor, count);
+      labels.add(label + (count > 1 ? " (" + count + ")" : "") + "\n"
+          + dateFormat.format(new java.util.Date(cursor.getLong(CallLogQuery.DATE))));
+      groups.add(ids);
+    }
+    if (groups.isEmpty()) {
+      android.widget.Toast.makeText(activity, R.string.penguin_recents_no_filtered,
+          android.widget.Toast.LENGTH_SHORT).show();
+      return;
+    }
+    boolean[] selected = new boolean[groups.size()];
+    new AlertDialog.Builder(activity)
+        .setTitle(R.string.penguin_recents_select_calls)
+        .setMultiChoiceItems(labels.toArray(new CharSequence[0]), selected,
+            (dialog, which, checked) -> selected[which] = checked)
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(R.string.penguin_recents_delete_selected, (dialog, which) -> {
+          java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
+          for (int i = 0; i < selected.length; i++) {
+            if (selected[i]) {
+              for (long id : groups.get(i)) {
+                ids.add(id);
+              }
+            }
+          }
+          if (ids.isEmpty()) {
+            return;
+          }
+          long[] callIds = new long[ids.size()];
+          int i = 0;
+          for (long id : ids) {
+            callIds[i++] = id;
+          }
+          new AlertDialog.Builder(activity)
+              .setMessage(R.string.penguin_recents_delete_confirm)
+              .setNegativeButton(android.R.string.cancel, null)
+              .setPositiveButton(R.string.penguin_recents_delete_selected,
+                  (confirmation, button) -> CallLogAsyncTaskUtil.deleteCalls(
+                      activity, callIds, new CallLogAsyncTaskUtil.CallLogAsyncTaskListener() {
+                        @Override public void onDeleteVoicemail() {}
+                        @Override public void onDeleteCalls() {
+                          if (callFetcher instanceof CallLogFragment
+                              && ((CallLogFragment) callFetcher).getView() != null) {
+                            callFetcher.fetchCalls();
+                          }
+                        }
+                      }))
+              .show();
+        })
+        .show();
   }
 
   /** Interface used to initiate a refresh of the content. */

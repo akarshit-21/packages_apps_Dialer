@@ -35,6 +35,15 @@
     android:title="@string/action_menu_helplines"
     android:visible="false"/>
 
+  <group android:id="@+id/penguin_recents_menu" android:visible="false">
+    <item android:id="@+id/penguin_menu_voip" android:title="@string/penguin_recents_voip"/>
+    <item android:id="@+id/penguin_menu_recorded" android:title="@string/penguin_recents_recorded"/>
+    <item android:id="@+id/penguin_menu_sim1" android:title="@string/penguin_recents_sim1"/>
+    <item android:id="@+id/penguin_menu_sim2" android:title="@string/penguin_recents_sim2"/>
+    <item android:id="@+id/penguin_menu_select" android:title="@string/penguin_recents_select_calls"/>
+    <item android:id="@+id/penguin_menu_speed_dial" android:title="@string/penguin_recents_speed_dial"/>
+  </group>
+
   <item
       android:id="@+id/settings"
       android:title="@string/dialer_settings_label"

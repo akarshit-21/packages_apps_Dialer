@@ -34,12 +34,13 @@ public final class LiquidGlass {
   private static final String SETTING = "penguin_liquid_glass";
   private static final float BLUR_RADIUS_DP = 24f;
   private static final float FALLBACK_BLUR_RADIUS = 24f;
+  // Preserve a recognizable, frosted silhouette of the scrolling content under the dock.
+  private static final float PENGUIN_DOCK_BLUR_RADIUS = 15f;
   private static final float BEZEL_DP = 32f;
   private static final float THICKNESS_DP = 30f;
   private static final float DISPERSION = 0.08f;
   private static final float SPECULAR = 0.35f;
-  // Use the same fixed blur treatment as Lunaris for the Penguin glass surfaces instead of
-  // the dynamic lens shader. This keeps the two dialer styles visually consistent.
+  // Keep the existing treatment for other callers. Only the Penguin dock opts into refraction.
   private static final boolean STATIC_BLUR = true;
 
   private static final String BEND_SHADER =
@@ -150,16 +151,27 @@ public final class LiquidGlass {
     if (!bends() && apply(view)) {
       return true;
     }
-    lens(view, target, frameClear);
+    lens(view, target, frameClear, false);
     return false;
   }
 
-  private static void lens(BlurView view, BlurTarget target, Drawable frameClear) {
+  /**
+   * Penguin main-screen dock and search button. Sample the in-app BlurTarget, not the
+   * wallpaper or another window, so scrolling calls remain visible through the glass.
+   * Unsupported refraction falls back to the same live backdrop blur.
+   */
+  public static void installPenguinDock(BlurView view, BlurTarget target, Drawable frameClear) {
+    lens(view, target, frameClear, true);
+  }
+
+  private static void lens(
+      BlurView view, BlurTarget target, Drawable frameClear, boolean penguinDock) {
     if (!lensed.add(view)) {
       return;
     }
     view.setBackground(null);
-    view.setForeground(new RimDrawable(view.getResources().getDisplayMetrics().density));
+    view.setForeground(
+        new RimDrawable(view.getResources().getDisplayMetrics().density, penguinDock));
     view.setOutlineProvider(
         new ViewOutlineProvider() {
           @Override
@@ -170,12 +182,17 @@ public final class LiquidGlass {
         });
     view.setClipToOutline(true);
     BlurView backdrop = new BlurView(view.getContext());
+    backdrop.setClickable(false);
+    backdrop.setFocusable(false);
+    backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     view.addView(backdrop, 0, new FrameLayout.LayoutParams(0, 0));
     backdrop
         .setupWith(target, 1f, false)
         .setFrameClearDrawable(frameClear)
-        .setBlurRadius(FALLBACK_BLUR_RADIUS)
-        .setOverlayColor(view.getContext().getColor(R.color.dialer_glass_tint));
+        .setBlurRadius(penguinDock ? PENGUIN_DOCK_BLUR_RADIUS : FALLBACK_BLUR_RADIUS)
+        .setOverlayColor(view.getContext().getColor(
+            penguinDock ? R.color.penguin_dock_glass_tint : R.color.dialer_glass_tint))
+        .setBlurAutoUpdate(true);
     view.addOnLayoutChangeListener(
         (v, l, t, r, b, ol, ot, or, ob) -> {
           int width = r - l;
@@ -187,15 +204,15 @@ public final class LiquidGlass {
             backdrop.post(
                 () -> {
                   backdrop.setLayoutParams(lp);
-                  if (!STATIC_BLUR) {
-                    bend(backdrop, width, height);
+                  if (penguinDock || !STATIC_BLUR) {
+                    bend(backdrop, width, height, penguinDock);
                   }
                 });
           }
         });
   }
 
-  private static void bend(View backdrop, int width, int height) {
+  private static void bend(View backdrop, int width, int height, boolean penguinDock) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || width <= 0 || height <= 0) {
       return;
     }
@@ -205,10 +222,12 @@ public final class LiquidGlass {
       RuntimeShader shader = new RuntimeShader(BEND_SHADER);
       shader.setFloatUniform("size", width, height);
       shader.setFloatUniform("radius", half);
-      shader.setFloatUniform("bezel", Math.min(BEZEL_DP * density, half));
-      shader.setFloatUniform("thickness", THICKNESS_DP * density);
-      shader.setFloatUniform("dispersion", DISPERSION);
-      shader.setFloatUniform("specular", SPECULAR);
+      // A narrow lens bevel keeps icon and label contrast intact. Refraction is applied to
+      // the backdrop child only, never to the interactive navigation content.
+      shader.setFloatUniform("bezel", Math.min((penguinDock ? 12f : BEZEL_DP) * density, half));
+      shader.setFloatUniform("thickness", (penguinDock ? 9f : THICKNESS_DP) * density);
+      shader.setFloatUniform("dispersion", penguinDock ? 0.04f : DISPERSION);
+      shader.setFloatUniform("specular", penguinDock ? 0.60f : SPECULAR);
       backdrop.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"));
     } catch (RuntimeException e) {
       backdrop.setRenderEffect(null);
@@ -278,10 +297,16 @@ public final class LiquidGlass {
     private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final RectF bounds = new RectF();
+    private final boolean penguinDock;
 
     RimDrawable(float density) {
+      this(density, false);
+    }
+
+    RimDrawable(float density, boolean penguinDock) {
+      this.penguinDock = penguinDock;
       rim.setStyle(Paint.Style.STROKE);
-      rim.setStrokeWidth(1.4f * density);
+      rim.setStrokeWidth((penguinDock ? 2.0f : 1.4f) * density);
     }
 
     @Override
@@ -296,7 +321,9 @@ public final class LiquidGlass {
               bounds.top,
               bounds.right,
               bounds.bottom,
-              new int[] {white(0.55f), white(0.08f), 0, white(0.05f), white(0.30f)},
+              penguinDock
+                  ? new int[] {white(0.90f), white(0.32f), white(0.10f), white(0.20f), white(0.58f)}
+                  : new int[] {white(0.55f), white(0.08f), 0, white(0.05f), white(0.30f)},
               new float[] {0f, 0.22f, 0.5f, 0.78f, 1f},
               Shader.TileMode.CLAMP));
       sheen.setShader(
@@ -304,8 +331,8 @@ public final class LiquidGlass {
               0f,
               bounds.top,
               0f,
-              bounds.top + bounds.height() * 0.3f,
-              white(0.05f),
+              bounds.top + bounds.height() * (penguinDock ? 0.42f : 0.3f),
+              white(penguinDock ? 0.15f : 0.05f),
               0,
               Shader.TileMode.CLAMP));
     }

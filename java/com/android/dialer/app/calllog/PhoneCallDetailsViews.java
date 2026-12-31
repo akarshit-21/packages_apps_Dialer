@@ -29,6 +29,7 @@ import com.android.dialer.widget.BidiTextView;
 /** Encapsulates the views that are used to display the details of a phone call in the call log. */
 public final class PhoneCallDetailsViews {
 
+  public final boolean penguinRecents;
   public final BidiTextView nameView;
   public final View callTypeView;
   public final CallTypeIconsView callTypeIcons;
@@ -37,12 +38,14 @@ public final class PhoneCallDetailsViews {
   @Nullable public final TextView callTime;
 
   private PhoneCallDetailsViews(
+      boolean penguinRecents,
       BidiTextView nameView,
       View callTypeView,
       CallTypeIconsView callTypeIcons,
       TextView callLocationAndDate,
       TextView callAccountLabel,
       @Nullable TextView callTime) {
+    this.penguinRecents = penguinRecents;
     this.nameView = nameView;
     this.callTypeView = callTypeView;
     this.callTypeIcons = callTypeIcons;
@@ -60,6 +63,7 @@ public final class PhoneCallDetailsViews {
    */
   public static PhoneCallDetailsViews fromView(View view) {
     return new PhoneCallDetailsViews(
+        "penguin_recents".equals(view.getTag()),
         (BidiTextView) view.findViewById(R.id.name),
         view.findViewById(R.id.call_type),
         (CallTypeIconsView) view.findViewById(R.id.call_type_icons),

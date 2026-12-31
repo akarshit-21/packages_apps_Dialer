@@ -91,7 +91,6 @@ import com.android.dialer.storage.StorageComponent;
 import com.android.dialer.telecom.TelecomUtil;
 import com.android.dialer.theme.base.Theme;
 import com.android.dialer.theme.base.ThemeComponent;
-import com.android.dialer.util.GlassPanel;
 import com.android.dialer.util.LiquidGlass;
 import com.android.dialer.util.PermissionsUtil;
 import com.android.dialer.util.TransactionSafeActivity;
@@ -199,7 +198,13 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
     Drawable windowBackground = activity.getWindow().getDecorView().getBackground();
     eightbitlab.com.blurview.BlurView blurView = activity.findViewById(R.id.bottom_nav_blur_view);
     eightbitlab.com.blurview.BlurTarget target = activity.findViewById(R.id.main_content_blur_target);
-    boolean glassWindows = LiquidGlass.install(blurView, target, windowBackground);
+    LiquidGlass.installPenguinDock(blurView, target, windowBackground);
+    eightbitlab.com.blurview.BlurView header =
+        activity.findViewById(R.id.penguin_recents_header_blur);
+    header.setupWith(target, 1f, false)
+        .setFrameClearDrawable(windowBackground)
+        .setBlurRadius(24f)
+        .setOverlayColor(activity.getColor(R.color.penguin_recents_glass));
 
     onContactSelectedListener = new MainOnContactSelectedListener(activity);
     dialpadFragmentHostInterface = new MainDialpadFragmentHost();
@@ -297,14 +302,9 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
 
     eightbitlab.com.blurview.BlurView searchBackground =
         activity.findViewById(R.id.search_background_main);
-    LiquidGlass.install(searchBackground, target, windowBackground);
+    LiquidGlass.installPenguinDock(searchBackground, target, windowBackground);
     bottomNav.setBackground(null);
     activity.findViewById(R.id.bottom_gradient_shadow).setVisibility(View.GONE);
-    if (glassWindows) {
-      GlassPanel.host(activity, rootLayout, blurView);
-      GlassPanel.host(activity, rootLayout, searchBackground);
-    }
-
     ((ViewGroup) rootLayout).setClipToPadding(false);
     View blurTarget = activity.findViewById(R.id.main_content_blur_target);
     View bottomGradient = activity.findViewById(R.id.bottom_gradient_shadow);
@@ -1041,7 +1041,7 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
       }
       selectedTab = TabIndex.SPEED_DIAL;
 
-      activity.setTitle(R.string.calls_title);
+      activity.setTitle(R.string.penguin_recents_speed_dial);
       Fragment fragment = fragmentManager.findFragmentByTag(SPEED_DIAL_TAG);
       showFragment(fragment == null ? SpeedDialFragment.newInstance() : fragment, SPEED_DIAL_TAG);
 
@@ -1061,7 +1061,7 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
       }
       selectedTab = TabIndex.CALL_LOG;
 
-      activity.setTitle(R.string.calls_title);
+      activity.setTitle(R.string.penguin_recents_title);
       Fragment fragment = fragmentManager.findFragmentByTag(CALL_LOG_TAG);
       showFragment(fragment == null ? new NewCallLogFragment() : fragment, CALL_LOG_TAG);
 
@@ -1120,8 +1120,7 @@ public class OldMainActivityPeer implements MainActivityPeer, FragmentUtilListen
       searchBackground.setVisibility(View.VISIBLE);
       searchMagnifyingGlass.setVisibility(View.VISIBLE);
       topBlurView.setVisibility(View.VISIBLE);
-      activity.findViewById(R.id.top_view).setVisibility(View.VISIBLE);
-      activity.findViewById(R.id.top_view).bringToFront();
+      activity.findViewById(R.id.top_view).setVisibility(View.GONE);
       activity.findViewById(R.id.tabs).setVisibility(View.GONE);
     }
 

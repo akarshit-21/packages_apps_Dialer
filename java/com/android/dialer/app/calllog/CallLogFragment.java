@@ -26,6 +26,7 @@ import android.content.Context;
 import android.database.ContentObserver;
 import android.database.Cursor;
 import android.os.Bundle;
+import android.os.AsyncTask;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
@@ -66,7 +67,7 @@ import com.android.dialer.database.CallLogQueryHandler.Listener;
 import com.android.dialer.location.GeoUtil;
 import com.android.dialer.oem.CequintCallerIdManager;
 import com.android.dialer.phonenumbercache.ContactInfoHelper;
-import com.android.dialer.util.LiquidGlass;
+import com.android.dialer.util.DialerUiStyle;
 import com.android.dialer.util.PermissionsUtil;
 import com.android.dialer.widget.EmptyContentView;
 import com.android.dialer.widget.EmptyContentView.OnEmptyViewActionButtonClickedListener;
@@ -75,7 +76,6 @@ import com.android.dialer.widget.PlainListSeparatorDecoration;
 import com.android.dialer.widget.SwipeAndDragHelper;
 
 import java.util.Arrays;
-import android.graphics.drawable.Drawable;
 import android.view.ViewOutlineProvider;
 /**
  * Displays a list of call log entries. To filter for a particular kind of call (all, missed or
@@ -105,6 +105,17 @@ public class CallLogFragment extends Fragment
 
   private static final long MILLIS_IN_MINUTE = 60 * 1000;
   private final Handler handler = new Handler(Looper.getMainLooper());
+  private int penguinQueryGeneration;
+  private boolean penguinViewReady;
+
+  private boolean isPenguinRecents() {
+    return getContext() != null && getParentFragment() instanceof NewCallLogFragment
+        && DialerUiStyle.isPenguin(requireContext());
+  }
+
+  private boolean hasPenguinExtraFilter() {
+    return isPenguinRecents() && PenguinRecentsFilter.isExtra(callTypeFilter);
+  }
   // See issue 6363009
   private final ContentObserver callLogObserver = new CustomContentObserver();
   private final ContentObserver contactsObserver = new CustomContentObserver();
@@ -240,6 +251,34 @@ public class CallLogFragment extends Fragment
       // Return false; we did not take ownership of the cursor
       return false;
     }
+    if (isPenguinRecents() && !penguinViewReady) {
+      return false;
+    }
+    if (hasPenguinExtraFilter() && cursor != null) {
+      int generation = ++penguinQueryGeneration;
+      Context context = requireContext().getApplicationContext();
+      AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
+        Cursor filtered;
+        try {
+          filtered = PenguinRecentsFilter.filter(context, cursor, callTypeFilter);
+        } finally {
+          cursor.close();
+        }
+        handler.post(() -> {
+          if (generation != penguinQueryGeneration || !penguinViewReady
+              || getActivity() == null || getActivity().isFinishing()) {
+            filtered.close();
+          } else {
+            bindFetchedCalls(filtered);
+          }
+        });
+      });
+      return true;
+    }
+    return bindFetchedCalls(cursor);
+  }
+
+  private boolean bindFetchedCalls(Cursor cursor) {
     adapter.invalidatePositions();
     adapter.setLoading(false);
     adapter.changeCursor(cursor);
@@ -309,6 +348,27 @@ public class CallLogFragment extends Fragment
           }
         });
     recyclerView.setClipToOutline(true);
+    if (isPenguinRecents()) {
+      view.setBackgroundResource(R.color.penguin_recents_background);
+      recyclerView.setClipToOutline(false);
+      recyclerView.setClipToPadding(false);
+      int side = dp(20);
+      recyclerView.setPaddingRelative(side, dp(136), side, dp(104));
+      recyclerView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+        Activity activity = getActivity();
+        if (activity == null) {
+          return;
+        }
+        View root = activity.findViewById(R.id.root_layout);
+        if (root == null) {
+          return;
+        }
+        int bottom = dp(104) + root.getPaddingBottom();
+        if (v.getPaddingBottom() != bottom) {
+          v.setPaddingRelative(side, dp(136), side, bottom);
+        }
+      });
+    }
     layoutManager = new LinearLayoutManager(getActivity());
     recyclerView.setLayoutManager(layoutManager);
     recyclerView.addItemDecoration(
@@ -333,6 +393,10 @@ public class CallLogFragment extends Fragment
     multiSelectUnSelectAllViewContent.setOnClickListener(null);
     selectUnselectAllIcon.setOnClickListener(this);
     selectUnselectAllViewText.setOnClickListener(this);
+  }
+
+  private int dp(int value) {
+    return Math.round(value * getResources().getDisplayMetrics().density);
   }
 
   protected void setupData() {
@@ -362,6 +426,7 @@ public class CallLogFragment extends Fragment
             getVoicemailPlaybackPresenter(),
             new FilteredNumberAsyncQueryHandler(requireActivity()),
             activityType);
+    adapter.setPenguinRecents(isPenguinRecents());
     recyclerView.setAdapter(adapter);
     if (adapter.getOnScrollListener() != null) {
       recyclerView.addOnScrollListener(adapter.getOnScrollListener());
@@ -396,15 +461,7 @@ public class CallLogFragment extends Fragment
     super.onViewCreated(view, savedInstanceState);
     updateEmptyMessage(callTypeFilter);
 
-    // Find the views from the parent activity and the fragment
-    eightbitlab.com.blurview.BlurView blurView = requireActivity().findViewById(R.id.search_background_main);
-    eightbitlab.com.blurview.BlurTarget target = requireActivity().findViewById(R.id.main_content_blur_target);
-    RecyclerView recyclerView = view.findViewById(R.id.recycler_view);
-    Drawable windowBackground = requireActivity().getWindow().getDecorView().getBackground();
-    if (blurView != null) {
-      LiquidGlass.install(blurView, target, windowBackground);
-    }
-
+    penguinViewReady = true;
     setupData();
     updateSelectAllState(savedInstanceState);
     adapter.onRestoreInstanceState(savedInstanceState);
@@ -439,6 +496,9 @@ public class CallLogFragment extends Fragment
 
     this.hasReadCallLogPermission = hasReadCallLogPermission;
 
+    if (hasPenguinExtraFilter()) {
+      refreshDataRequired = true;
+    }
     refreshData();
     adapter.onResume();
 
@@ -483,6 +543,13 @@ public class CallLogFragment extends Fragment
   }
 
   @Override
+  public void onDestroyView() {
+    penguinViewReady = false;
+    penguinQueryGeneration++;
+    super.onDestroyView();
+  }
+
+  @Override
   public void onDestroy() {
     LogUtil.enterBlock("CallLogFragment.onDestroy");
     requireActivity().getContentResolver().unregisterContentObserver(callLogObserver);
@@ -510,7 +577,11 @@ public class CallLogFragment extends Fragment
 
   @Override
   public void fetchCalls() {
-    callLogQueryHandler.fetchCalls(callTypeFilter, dateLimit);
+    if (hasPenguinExtraFilter()) {
+      penguinQueryGeneration++;
+    }
+    callLogQueryHandler.fetchCalls(hasPenguinExtraFilter()
+        ? CallLogQueryHandler.CALL_TYPE_ALL : callTypeFilter, dateLimit);
     if (!isCallLogActivity
         && getActivity() != null
         && !getActivity().isFinishing()
@@ -533,6 +604,18 @@ public class CallLogFragment extends Fragment
 
     final int messageId;
     switch (filterType) {
+      case Calls.INCOMING_TYPE:
+        messageId = R.string.penguin_recents_no_incoming;
+        break;
+      case Calls.OUTGOING_TYPE:
+        messageId = R.string.penguin_recents_no_outgoing;
+        break;
+      case PenguinRecentsFilter.VOIP:
+      case PenguinRecentsFilter.RECORDED:
+      case PenguinRecentsFilter.SIM_1:
+      case PenguinRecentsFilter.SIM_2:
+        messageId = R.string.penguin_recents_no_filtered;
+        break;
       case Calls.MISSED_TYPE:
         messageId = R.string.call_log_missed_empty;
         break;

@@ -43,6 +43,7 @@ import com.android.dialer.app.settings.DialerSettingsActivity;
 import com.android.dialer.callintent.CallInitiationType;
 import com.android.dialer.common.LogUtil;
 import com.android.dialer.dialpadview.DialpadFragment;
+import com.android.dialer.app.calllog.NewCallLogFragment;
 import com.android.dialer.dialpadview.DialpadFragment.DialpadListener;
 import com.android.dialer.dialpadview.DialpadFragment.OnDialpadQueryChangedListener;
 import com.android.dialer.helplines.HelplineActivity;
@@ -266,11 +267,7 @@ public class MainSearchController implements SearchBarListener {
     toolbar.slideDown(false, fragmentContainer);
     toolbar.transferQueryFromDialpad(dialpadFragment.getQuery());
 
-    if (bottomNav.getSelectedTab() == BottomNavBar.TabIndex.CONTACTS) {
-      activity.setTitle(R.string.contacts_title);
-    } else {
-      activity.setTitle(R.string.calls_title);
-    }
+    restoreMainTitle();
 
     dialpadFragment.setAnimate(false);
     dialpadFragment.slideDown(
@@ -342,11 +339,7 @@ public class MainSearchController implements SearchBarListener {
     } else if (isSearchVisible()) {
       LogUtil.i("MainSearchController.onBackPressed", "Search is visible");
       closeSearch(true);
-      if (bottomNav.getSelectedTab() == BottomNavBar.TabIndex.CONTACTS) {
-        activity.setTitle(R.string.contacts_title);
-      } else {
-        activity.setTitle(R.string.calls_title);
-      }
+      restoreMainTitle();
       return true;
     } else {
       return false;
@@ -377,8 +370,7 @@ public class MainSearchController implements SearchBarListener {
       return;
     }
 
-    if (bottomNav.getSelectedTab() == BottomNavBar.TabIndex.CALL_LOG ||
-        bottomNav.getSelectedTab() == BottomNavBar.TabIndex.CONTACTS) {
+    if (bottomNav.getSelectedTab() == BottomNavBar.TabIndex.CALL_LOG) {
       activity.findViewById(R.id.top_view).setVisibility(View.VISIBLE);
     } else {
       activity.findViewById(R.id.top_view).setVisibility(View.GONE);
@@ -408,7 +400,28 @@ public class MainSearchController implements SearchBarListener {
           .setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
+    restoreMainTitle();
     notifyListenersOnSearchClose();
+  }
+
+  private void restoreMainTitle() {
+    int tab = bottomNav.getSelectedTab();
+    if (tab == BottomNavBar.TabIndex.CONTACTS) {
+      activity.setTitle(R.string.contacts_title);
+    } else if (tab == BottomNavBar.TabIndex.SPEED_DIAL) {
+      activity.setTitle(R.string.penguin_recents_speed_dial);
+    } else if (tab == BottomNavBar.TabIndex.CALL_LOG) {
+      activity.setTitle(R.string.penguin_recents_title);
+      toolbar.post(() -> {
+        Fragment fragment = activity.getSupportFragmentManager().findFragmentByTag("call_log");
+        if (fragment instanceof NewCallLogFragment && !fragment.isHidden()
+            && bottomNav.getSelectedTab() == BottomNavBar.TabIndex.CALL_LOG && !isInSearch()) {
+          ((NewCallLogFragment) fragment).syncFilterUi();
+        }
+      });
+    } else {
+      activity.setTitle(R.string.calls_title);
+    }
   }
 
   @Nullable
@@ -527,6 +540,20 @@ public class MainSearchController implements SearchBarListener {
 
   @Override
   public boolean onMenuItemClicked(MenuItem menuItem) {
+    int id = menuItem.getItemId();
+    if (id == R.id.penguin_menu_speed_dial) {
+      bottomNav.selectTab(BottomNavBar.TabIndex.SPEED_DIAL);
+      return true;
+    }
+    if (id == R.id.penguin_menu_voip || id == R.id.penguin_menu_recorded
+        || id == R.id.penguin_menu_sim1 || id == R.id.penguin_menu_sim2
+        || id == R.id.penguin_menu_select) {
+      Fragment fragment = activity.getSupportFragmentManager().findFragmentByTag("call_log");
+      if (fragment instanceof NewCallLogFragment && !fragment.isHidden()) {
+        ((NewCallLogFragment) fragment).onRecentsMenuItem(id);
+      }
+      return true;
+    }
     if (menuItem.getItemId() == R.id.settings) {
       activity.startActivity(
           new Intent(activity, DialerSettingsActivity.class)

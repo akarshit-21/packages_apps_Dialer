@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="penguin_recents_title">Recents</string>
+    <string name="penguin_recents_incoming">Incoming</string>
+    <string name="penguin_recents_outgoing">Outgoing</string>
+    <string name="penguin_recents_voip">VoIP calls</string>
+    <string name="penguin_recents_recorded">Recorded calls</string>
+    <string name="penguin_recents_sim1">SIM 1</string>
+    <string name="penguin_recents_sim2">SIM 2</string>
+    <string name="penguin_recents_no_incoming">No incoming calls</string>
+    <string name="penguin_recents_no_outgoing">No outgoing calls</string>
+    <string name="penguin_recents_no_filtered">No matching calls</string>
+    <string name="penguin_recents_select_calls">Select calls</string>
+    <string name="penguin_recents_delete_selected">Delete selected</string>
+    <string name="penguin_recents_delete_confirm">Delete the selected calls from your call history?</string>
+    <string name="penguin_recents_speed_dial">Speed dial &amp; favourites</string>
+    <string name="penguin_recents_direction_and_label">%1$s · %2$s</string>
+    <string name="penguin_recents_loading">Loading calls…</string>
+</resources>
